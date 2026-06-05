@@ -1,0 +1,97 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────────────────────
+// Enums — mirror src/domain/entities exactly
+// ─────────────────────────────────────────────
+
+enum AnnouncementType {
+  EXAM
+  EVENT
+  FOOD_MENU
+  LIBRARY
+  GENERAL
+  TRANSPORT
+  SCHOLARSHIP
+}
+
+enum AnnouncementPriority {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum AudienceRole {
+  STUDENT
+  TEACHER
+  ADMIN
+  ALL
+}
+
+enum UserRole {
+  STUDENT
+  TEACHER
+  ADMIN
+}
+
+// ─────────────────────────────────────────────
+// User model
+// ─────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(uuid())
+  name          String
+  email         String    @unique
+  role          UserRole
+  department    String?
+  institutionId String?
+  isActive      Boolean   @default(true)
+  createdAt     DateTime  @default(now())
+
+  /// Stored as JSON: matches INotificationPreferences shape
+  notificationPreferences Json @default("{\"push\":{\"enabled\":true},\"email\":{\"enabled\":true},\"sms\":{\"enabled\":false}}")
+
+  announcements Announcement[] @relation("AuthoredBy")
+
+  @@index([role])
+  @@index([email])
+  @@map("users")
+}
+
+// ─────────────────────────────────────────────
+// Announcement model
+// ─────────────────────────────────────────────
+
+model Announcement {
+  id             String               @id @default(uuid())
+  title          String               @db.VarChar(120)
+  content        String               @db.Text
+  type           AnnouncementType
+  priority       AnnouncementPriority
+  targetAudience AudienceRole
+  isActive       Boolean              @default(true)
+  createdAt      DateTime             @default(now())
+  publishedAt    DateTime
+  expiresAt      DateTime?
+  attachmentUrl  String?
+
+  authorId String
+  author   User   @relation("AuthoredBy", fields: [authorId], references: [id])
+
+  @@index([type])
+  @@index([targetAudience])
+  @@index([isActive])
+  @@index([publishedAt])
+  @@map("announcements")
+}
+

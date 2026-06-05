@@ -1,0 +1,158 @@
+# Akıllı Kampüs Duyuru ve Bildirim Yönetim Sistemi — Cursor Rules
+
+## Tech Stack
+- **Framework**: Next.js 16 (App Router) + React 19
+- **Language**: TypeScript (strict mode)
+- **Styling**: TailwindCSS v4
+- **ORM**: Prisma (PostgreSQL)
+- **Architecture**: Layered Architecture (Domain → Application → Infrastructure → Presentation)
+
+---
+
+## Architecture: Layered Architecture
+
+### Layer Dependency Rule (Strict)
+```
+Presentation  →  Application  →  Domain
+Infrastructure  →  Domain
+Infrastructure implements Application interfaces
+```
+
+> ⚠️ **NEVER** import from a higher layer or skip layers. Domain must have ZERO external dependencies.
+
+### Layer Responsibilities
+
+| Layer | Location | Responsibility |
+|-------|----------|----------------|
+| **Domain** | `src/domain/` | Entities, Value Objects, Domain Events, Repository Interfaces |
+| **Application** | `src/application/` | Use Cases, Application Services, DTOs, Factory Interfaces |
+| **Infrastructure** | `src/infrastructure/` | Prisma repos, external APIs, notification adapters |
+| **Presentation** | `src/presentation/` | React components, hooks, context providers |
+
+---
+
+## Design Patterns (MANDATORY)
+
+### 1. Observer Pattern
+- Domain Events must be fired from Aggregate Roots via `domainEvents[]`
+- Use `EventEmitter`/`EventBus` in the Application layer to dispatch events
+- Notification dispatching (push, email, SMS) MUST use Observer
+
+```typescript
+// Example — Domain Event
+export class AnnouncementPublishedEvent {
+  constructor(
+    public readonly announcementId: string,
+    public readonly targetAudience: string[],
+    public readonly publishedAt: Date,
+  ) {}
+}
+```
+
+### 2. Factory Pattern
+- All entity creation goes through Factories — never call `new Entity()` directly in use cases
+- Abstract Factory interfaces live in `src/application/factories/`
+- Concrete implementations live in `src/infrastructure/`
+
+```typescript
+// Example — Abstract Factory (Application layer)
+export interface IAnnouncementFactory {
+  create(dto: CreateAnnouncementDto): Announcement;
+}
+```
+
+### 3. Singleton Pattern
+- Infrastructure services (DB client, notification clients) MUST be Singletons
+- Use module-level lazy initialization — no global mutable state
+- Prisma client MUST be a singleton (see `src/infrastructure/database/prisma-client.ts`)
+
+```typescript
+// Singleton template
+class PrismaClientSingleton {
+  private static instance: PrismaClient;
+  static getInstance(): PrismaClient {
+    if (!PrismaClientSingleton.instance) {
+      PrismaClientSingleton.instance = new PrismaClient();
+    }
+    return PrismaClientSingleton.instance;
+  }
+}
+```
+
+---
+
+## SOLID Principles (MANDATORY)
+
+| Principle | Rule |
+|-----------|------|
+| **S** — Single Responsibility | One class = one reason to change. Use cases handle one operation only. |
+| **O** — Open/Closed | Extend via new classes/implementations, not by modifying existing ones. |
+| **L** — Liskov Substitution | Concrete repos must be fully substitutable for their interfaces. |
+| **I** — Interface Segregation | Prefer small, focused interfaces over large "fat" ones. |
+| **D** — Dependency Inversion | High-level modules (Application) depend on abstractions, not concretions. |
+
+---
+
+## Next.js 16 Specific Rules
+
+- **App Router only** — no Pages Router.
+- All `page.tsx` and `layout.tsx` are **Server Components by default**.
+- Add `'use client'` **only** when the component needs state, effects, or browser APIs.
+- `params` in dynamic routes is a **Promise** — always `await params` before destructuring.
+- Route Handlers use `src/app/api/**/route.ts` (not `pages/api`).
+- Environment variables without `NEXT_PUBLIC_` prefix are server-only.
+- Never leak server-only modules to the client — use `server-only` package where needed.
+
+---
+
+## TypeScript Rules
+
+- `strict: true` is non-negotiable.
+- No `any` — use `unknown` + type guards when type is truly unknown.
+- All function parameters and return types must be explicitly typed.
+- Prefer `type` for unions/intersections, `interface` for object shapes and contracts.
+- Repository interfaces return domain entities, NOT Prisma models.
+
+---
+
+## File & Naming Conventions
+
+```
+src/
+  domain/
+    entities/          # Announcement.ts, User.ts …
+    repositories/      # IAnnouncementRepository.ts (interfaces only)
+    value-objects/     # AnnouncementTitle.ts, Priority.ts …
+    events/            # AnnouncementPublishedEvent.ts …
+  application/
+    use-cases/         # CreateAnnouncementUseCase.ts …
+    services/          # NotificationService.ts …
+    dtos/              # CreateAnnouncementDto.ts …
+    factories/         # IAnnouncementFactory.ts (interfaces)
+    interfaces/        # IEventBus.ts, IMailer.ts …
+  infrastructure/
+    database/          # prisma-client.ts (Singleton)
+    repositories/      # PrismaAnnouncementRepository.ts
+    notifications/     # PushNotificationAdapter.ts, EmailAdapter.ts
+    external/          # FirebaseAdapter.ts …
+    config/            # env.ts (typed env validation)
+  presentation/
+    components/        # AnnouncementCard.tsx, NotificationBell.tsx …
+    hooks/             # useAnnouncements.ts …
+    contexts/          # AnnouncementContext.tsx …
+    providers/         # AppProviders.tsx …
+  app/                 # Next.js App Router (layouts, pages, API routes)
+```
+
+---
+
+## DO / DON'T Quick Reference
+
+| ✅ DO | ❌ DON'T |
+|-------|---------|
+| Import domain interfaces in application layer | Import Prisma models in domain layer |
+| Use `await params` before destructuring | Destructure `params` synchronously |
+| Keep use cases focused on one operation | Put business logic inside React components |
+| Fire domain events from aggregate roots | Call notification services from domain entities |
+| Validate DTOs at the application boundary | Let raw API inputs reach the domain |
+| Use `'use client'` only when truly needed | Mark entire pages as client components |
